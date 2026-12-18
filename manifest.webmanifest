@@ -1,0 +1,11 @@
+{
+  "name": "Hava & Radar Analizi",
+  "short_name": "Hava & Radar",
+  "lang": "tr-TR",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#0b1628",
+  "theme_color": "#0b1628",
+  "description": "Çoklu hava modeli, saatlik tahmin ve yağış radarı."
+}
