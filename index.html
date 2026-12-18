@@ -1,319 +1,128 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="tr">
 <head>
-  <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-  <title>Çoklu Model Hava &amp; Radar Analizi</title>
-  <meta name="theme-color" content="#0b1628" />
-  <link rel="manifest" href="manifest.webmanifest" />
-  <link rel="icon" href="icon.svg" type="image/svg+xml" />
-  <meta name="mobile-web-app-capable" content="yes" />
-  <meta name="apple-mobile-web-app-capable" content="yes" />
-  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin="" />
-  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>
-  <link rel="stylesheet" href="styles.css" />
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#07182c">
+<title>Hava Anlık</title>
+<style>
+:root{color-scheme:dark;--bg:#07182c;--panel:#102944;--line:#294762;--text:#f5f8fc;--muted:#a9bfd2;--blue:#53c8ff;--green:#53d6a0;--red:#ff9999}
+*{box-sizing:border-box}
+body{margin:0;min-height:100vh;background:linear-gradient(160deg,#17456b 0,#07182c 48%);color:var(--text);font:16px/1.45 system-ui,-apple-system,"Segoe UI",sans-serif}
+main{max-width:560px;margin:auto;padding:22px 16px calc(26px + env(safe-area-inset-bottom))}
+header{display:flex;align-items:center;justify-content:space-between;gap:12px;margin:6px 0 20px}
+h1{font-size:22px;margin:0;font-weight:800}.muted{color:var(--muted)}
+button{border:1px solid #168db7;border-radius:14px;background:#087da9;color:white;padding:12px 16px;font:700 15px system-ui;cursor:pointer}
+button:disabled{opacity:.55}
+.location{background:#102944;border:1px solid var(--line);border-radius:20px;padding:18px;margin-bottom:14px}
+.place{font-weight:750;font-size:18px}.stamp{font-size:12px;color:var(--muted);margin-top:3px}
+.cards{display:grid;gap:12px}
+.card{background:linear-gradient(145deg,#142f4b,#0d2139);border:1px solid var(--line);border-radius:20px;padding:18px}
+.top{display:flex;align-items:center;justify-content:space-between;gap:8px;color:var(--muted);font-size:13px;font-weight:750;letter-spacing:.3px}
+.value{font-size:34px;font-weight:850;letter-spacing:-1px;margin:10px 0 2px}
+.detail{font-size:14px;color:var(--muted);margin-top:4px}
+.compass{display:inline-flex;align-items:center;gap:10px}.arrow{font-size:25px;color:var(--blue);display:inline-block}
+.status{margin-top:14px;border:1px solid var(--line);border-radius:15px;padding:12px 14px;color:var(--muted);font-size:13px;background:#0c2038}
+.status.error{color:#ffc0c0;border-color:#8b4848}
+.note{font-size:11px;color:#91a9bd;line-height:1.5;margin:14px 2px 0}
+@media(min-width:500px){.cards{grid-template-columns:1fr 1fr}.card:last-child{grid-column:1/-1}}
+</style>
 </head>
 <body>
-  <canvas id="skyCanvas"></canvas>
-  <div id="weatherFx" aria-hidden="true"></div>
-
-  <div class="push-toast" id="pushToast">
-    <div class="push-toast-head">
-      <div class="push-toast-app">🔔 HAVA &amp; RADAR TAKİP • ŞİMDİ</div>
-      <button class="push-toast-close" id="pushToastClose">✕</button>
-    </div>
-    <div class="push-toast-title" id="pushToastTitle">Bildirim</div>
-    <div class="push-toast-body" id="pushToastBody">Detay</div>
-    <div class="push-toast-status" id="pushToastStatus">Sistem durumu</div>
-  </div>
-
-  <div class="container">
-    <!-- Bağlantı / API Hata Şeridi -->
-    <div class="net-error-banner" id="netErrorBanner">
-      <span id="netErrorText">⚠️ Hava verileri alınamadı. Bağlantınızı kontrol edin.</span>
-      <button class="btn" id="retryWeatherBtn" style="flex-shrink:0;">🔄 Tekrar Dene</button>
-    </div>
-
-    <!-- 1. Üst Çubuk & Kayıtlı Noktalar -->
-    <header class="top-bar">
-      <div class="top-row">
-        <div class="loc-pill">
-          <span>📍 <span id="locationTitle">Kahramanmaraş</span></span>
-          <span class="loc-sub" id="locationMeta">37.59°K, 36.94°D</span>
-        </div>
-        <div class="top-actions">
-          <div class="search-box" id="searchBox">
-            <input type="text" id="cityInput" placeholder="İl / ilçe ara..." autocomplete="off" />
-            <div class="search-results" id="searchResults"></div>
-          </div>
-          <button class="btn btn-primary" id="gpsBtn">Konumum</button>
-          <button class="btn" id="savePinBtn" title="Bu noktayı favorilere ekle">⭐ Kaydet</button>
-          <button class="btn" id="notifToggleBtn">🔔 Yağış Uyarısı</button>
-          <button class="btn" id="testNotifBtn">📲 Test</button>
-        </div>
-      </div>
-
-      <div class="saved-pins-bar" id="savedPinsBar"></div>
-    </header>
-
-    <!-- 2. Merkez Hero -->
-    <section class="hero-center">
-      <div class="hero-scene" id="heroScene" aria-hidden="true"></div>
-      <div class="hero-temp" id="heroTemp">--°</div>
-      <div class="hero-cond" id="heroCond">☁️ Yükleniyor...</div>
-      <div class="hero-sub" id="heroSub">Hissedilen --° • Y: --° D: --°</div>
-      <div class="hybrid-pill">
-        <span>Karma: <b id="hybridTempVal">--°</b></span>
-        <span>•</span>
-        <span class="tutarlilik" id="hybridConsistencyText" title="Üç modelin sıcaklık, yağış, rüzgâr ve zamanlama farklarından hesaplanan sezgisel uyum indeksi (kalibre değildir)">Uyum İndeksi (sezgisel) --%</span>
-        <span>•</span>
-        <span id="heroFreezingPill" style="color:#93c5fd;">0°C İzotermi: -- m</span>
-      </div>
-      <div class="lapse-pill" id="lapsePill">⛰️ Yükseklik Düzeltmesi: --°</div>
-    </section>
-
-    <!-- 3. Günlük Hava Özeti & 2 Saatlik Yakın Takip -->
-    <section class="advice-card">
-      <div class="advice-icon-box" id="adviceIcon">❄️</div>
-      <div class="advice-body">
-        <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;flex-wrap:wrap;">
-          <div class="advice-kicker">GÜNLÜK HAVA ÖZETİ &amp; SONRAKİ 2 SAAT</div>
-          <div style="display:flex;align-items:center;gap:5px;">
-            <button id="shuffleAdviceBtn" type="button" aria-label="Yeni tavsiye getir" title="Yeni söz getir / şive değiştir" style="background:rgba(255,255,255,0.07);border:1px solid rgba(148,187,233,0.22);color:#e2e8f0;font-size:0.68rem;font-weight:600;padding:2px 8px;border-radius:999px;cursor:pointer;">🎲 Değiştir</button>
-          </div>
-        </div>
-        <div class="advice-main-text" id="dailyAdviceMain">Analiz hazırlanıyor...</div>
-        <div class="advice-near-text" id="nearTrackDetail">Sonraki 2 saatlik yağış durumu hesaplanıyor...</div>
-        <div class="phase-alert-strip" id="phaseAlertStrip"></div>
-      </div>
-    </section>
-
-    <!-- 3b. 12 SAATLİK ŞERİT: simge, yağış olasılığı, sıcaklık -->
-    <section class="card hour-card">
-      <div class="card-title">⏱ ÖNÜMÜZDEKİ 12 SAAT</div>
-      <div class="strip-head" id="stripHeadline">Veriler hazırlanıyor...</div>
-      <div class="hour-strip" id="hourStrip" aria-label="12 saatlik tahmin"></div>
-      <div class="strip-note" id="stripNote"></div>
-    </section>
-
-    <!-- 4. SAATLİK SICAKLIK SPAGHETTİ EĞRİSİ & YAĞIŞ İHTİMALİ -->
-    <section class="card">
-      <div class="card-header">
-        <div class="card-title">📈 SICAKLIK TOPLULUK EĞRİSİ (SPAGHETTİ)</div>
-        <div class="spaghetti-legend">
-          <span class="leg-item"><span class="leg-line" style="background:#38bdf8;"></span>Karma (ana)</span>
-          <span class="leg-item"><span class="leg-line" style="background:#94a3b8;opacity:0.5;"></span>ECMWF ENS üyeleri</span>
-        </div>
-      </div>
-      <div class="curve-scroll">
-        <div class="curve-inner">
-          <svg id="tempCurveSvg" viewBox="0 0 760 84" width="100%" height="84" preserveAspectRatio="none"></svg>
-          <div class="curve-note">Çizgi: ana tahmin (Karma). Gölgeli alan: modeller arasındaki belirsizlik (ECMWF topluluk üyeleri).</div>
-        </div>
-      </div>
-    </section>
-
-    <!-- 5. GÜNLÜK YAŞAM, DIŞARI PLANI & ATMOSFERİK RİSKLER -->
-    <section class="card">
-      <div class="card-header">
-        <div class="card-title">🌤️ GÜNLÜK YAŞAM, DIŞARI PLANI &amp; ATMOSFERİK DURUM</div>
-        <div class="loc-sub">Anlık ve 24s tepe değerler</div>
-      </div>
-      <div class="lifestyle-grid" id="lifestyleGrid"></div>
-      <div class="atmos-extra-grid" id="atmosExtraGrid"></div>
-    </section>
-
-    <!-- 6. 2x2 ATMOSFERİK KADRANLAR -->
-    <section class="dials-grid">
-      <!-- Rüzgar Akış Vektörü -->
-      <div class="dial-card">
-        <div class="dial-head">
-          <span>🌬️ RÜZGÂR (10 m / 80 m)</span>
-          <span id="windDirText" style="color:var(--accent);">—</span>
-        </div>
-        <div class="dial-body">
-          <div>
-            <div class="dial-big" id="windSpeedBig">-- <span style="font-size:0.85rem;font-weight:500;">km/sa</span></div>
-            <div class="dial-desc" id="wind80Desc">80 m üst seviye: veri yok</div>
-            <div class="dial-desc" id="windGustDesc">10 m hamle: veri yok</div>
-            <div class="dial-sub-meta" id="windFlowMeta">Akış yönü hesaplanıyor...</div>
-            <div class="dial-sub-meta">Kaynak: Open-Meteo sayısal tahmin modeli; istasyon gözlemi değildir.</div>
-          </div>
-          <svg width="72" height="72" viewBox="0 0 72 72">
-            <circle cx="36" cy="36" r="31" fill="rgba(9,17,32,0.7)" stroke="rgba(148,187,233,0.28)" stroke-width="1.5" stroke-dasharray="3 3"/>
-            <text x="36" y="11" text-anchor="middle" fill="#94a3b8" font-size="8" font-weight="700">K</text>
-            <text x="36" y="67" text-anchor="middle" fill="#94a3b8" font-size="8">G</text>
-            <text x="8" y="39" text-anchor="middle" fill="#94a3b8" font-size="8">B</text>
-            <text x="64" y="39" text-anchor="middle" fill="#94a3b8" font-size="8">D</text>
-            <g id="compassNeedle" transform="rotate(0 36 36)">
-              <circle cx="36" cy="56" r="3" fill="#94a3b8"/>
-              <line x1="36" y1="54" x2="36" y2="18" stroke="#38bdf8" stroke-width="2.6" stroke-linecap="round"/>
-              <polygon points="36,11 30.5,22 41.5,22" fill="#38bdf8"/>
-              <circle cx="36" cy="36" r="3" fill="#f8fafc"/>
-            </g>
-          </svg>
-        </div>
-      </div>
-
-      <!-- Deniz Seviyesi Basıncı (MSL) & 3 Saatlik Eğilim -->
-      <div class="dial-card">
-        <div class="dial-head">
-          <span>⏲️ DENİZ SEVİYESİ BASINCI (MSL)</span>
-          <span id="pressureTrendText" style="color:#4ade80;">Dengeli</span>
-        </div>
-        <div class="dial-body">
-          <div>
-            <div class="dial-big" id="pressureBig">---- <span style="font-size:0.85rem;font-weight:500;">hPa</span></div>
-            <div class="dial-desc" id="pressureDeltaDesc">ΔP: -- hPa/3s</div>
-            <div class="dial-sub-meta" id="pressureSurfaceDesc">Yüzey: --- hPa • --- m</div>
-          </div>
-          <svg width="78" height="58" viewBox="0 0 78 58">
-            <path d="M 10 48 A 29 29 0 1 1 68 48" fill="none" stroke="rgba(255,255,255,0.14)" stroke-width="6" stroke-linecap="round"/>
-            <path d="M 10 48 A 29 29 0 1 1 68 48" fill="none" stroke="url(#pGrad)" stroke-width="6" stroke-linecap="round"/>
-            <defs>
-              <linearGradient id="pGrad" x1="0%" y1="0%" x2="100%" y2="0%">
-                <stop offset="0%" stop-color="#38bdf8"/>
-                <stop offset="50%" stop-color="#22c55e"/>
-                <stop offset="100%" stop-color="#f59e0b"/>
-              </linearGradient>
-            </defs>
-            <g id="pressureNeedle" transform="rotate(0 39 48)">
-              <line x1="39" y1="48" x2="39" y2="21" stroke="#f8fafc" stroke-width="2.5" stroke-linecap="round"/>
-              <circle cx="39" cy="48" r="4" fill="#38bdf8"/>
-            </g>
-          </svg>
-        </div>
-      </div>
-
-      <!-- Gün Işığı & Güneş Yayı -->
-      <div class="dial-card">
-        <div class="dial-head">
-          <span>🌅 GÜN IŞIĞI &amp; GÜNEŞ YAYI</span>
-          <span id="daylightDurText" style="color:#fbbf24;">—</span>
-        </div>
-        <div class="dial-body">
-          <div>
-            <div class="dial-desc" style="font-size:0.82rem;">Doğuş: <b id="sunriseVal" style="color:#f8fafc;">--:--</b></div>
-            <div class="dial-desc" style="font-size:0.82rem;margin-top:4px;">Batış: <b id="sunsetVal" style="color:#f8fafc;">--:--</b></div>
-          </div>
-          <svg width="96" height="54" viewBox="0 0 96 54">
-            <line x1="6" y1="44" x2="90" y2="44" stroke="rgba(255,255,255,0.18)" stroke-width="1.5"/>
-            <path d="M 12 44 Q 48 4 84 44" fill="none" stroke="rgba(251,191,36,0.35)" stroke-width="2" stroke-dasharray="3 3"/>
-            <circle id="sunDot" cx="48" cy="24" r="5.5" fill="#fbbf24" stroke="#fef08a" stroke-width="2"/>
-            <text id="nightMoonText" x="48" y="29" text-anchor="middle" font-size="14" style="display:none;">🌙</text>
-          </svg>
-        </div>
-      </div>
-
-      <!-- Çiy Noktası, 0°C İzotermi & Kar Örtüsü -->
-      <div class="dial-card">
-        <div class="dial-head">
-          <span>❄️ ÇİY NOKTASI &amp; 0°C İZOTERMİ</span>
-          <span id="humidityBadge" style="color:var(--accent);">Nem --%</span>
-        </div>
-        <div class="dial-body">
-          <div>
-            <div class="dial-big" id="dewPointBig">--°</div>
-            <div class="dial-desc" id="freezingLevelDesc">0°C İzotermi: -- m</div>
-            <div class="dial-sub-meta" id="frostRiskDesc">Don / sis / kar örtüsü kontrolü</div>
-          </div>
-          <div style="font-size:1.9rem;" id="frostEmoji">🧊</div>
-        </div>
-      </div>
-    </section>
-
-    <!-- 7. Konsensüs & Çoklu Model Matrisi -->
-    <section class="card">
-      <div class="card-header">
-        <div class="card-title">🧭 KONSENSÜS &amp; ÇOKLU MODEL MATRİSİ</div>
-        <div class="loc-sub" id="consensusScoreLine">Uyum Skoru --%</div>
-      </div>
-      <div class="meter-track"><div class="meter-fill" id="agreementBar" style="width:0%;background:var(--good);"></div></div>
-      <div class="dial-desc" id="reliableSummaryText" style="margin-bottom:10px;">Modeller karşılaştırılıyor...</div>
-
-      <div class="tab-bar">
-        <button class="tab-btn active" data-tab="modelsPane">🌐 Modeller (4)</button>
-        <button class="tab-btn" data-tab="dailyPane">📅 3 Gün</button>
-        <button class="tab-btn" data-tab="scanPane">📡 Çevre (~35 km)</button>
-      </div>
-
-      <div class="tab-pane active" id="modelsPane">
-        <div class="models-compact-list" id="modelsGrid"></div>
-      </div>
-      <div class="tab-pane" id="dailyPane">
-        <div class="daily-list" id="dailyList"></div>
-      </div>
-      <div class="tab-pane" id="scanPane">
-        <div class="scan-grid" id="scanGrid"></div>
-      </div>
-    </section>
-
-    <!-- 8. Canlı Yağış Radarı & Uydu Takibi -->
-    <section class="card">
-      <div class="card-header" style="margin-bottom:4px;">
-        <div class="card-title">🌧️ CANLI YAĞIŞ RADARI &amp; 15/40 KM HALKALAR</div>
-      </div>
-      <div class="radar-mode-row">
-        <div style="display:flex;gap:6px;">
-          <button class="radar-mode-btn active" id="modeRadarBtn">🌧️ Yağış Radarı</button>
-          <button class="radar-mode-btn" id="modeSatBtn">🛰️ Uydu (IR)</button>
-        </div>
-        <button class="btn" id="radarPlayBtn">⏯ Oynat</button>
-      </div>
-      <div class="map-wrapper">
-        <div class="map-overlay-top">
-          <div class="ring-legend">İç: 15 km • Dış: 40 km</div>
-          <button class="return-loc-btn" id="returnCenterBtn">🎯 Konumuma Dön</button>
-        </div>
-        <div class="map-overlay-bottom">
-          <div class="radar-time-badge" id="radarTimeBadge">🕒 Radar yükleniyor...</div>
-          <div class="radar-legend-bar" title="Renk ölçeği: açık = hafif, koyu/kırmızı = şiddetli yağış"><span>Hafif</span><i></i><span>Şiddetli</span></div>
-        </div>
-        <div id="radarMap"></div>
-      </div>
-    </section>
-
-    <!-- Nötr Teknik Alt Bilgi -->
-    <footer class="app-footer">
-      <strong>Çoklu Model Hava &amp; Radar Analizi</strong> • ECMWF · GFS · ICON · Weather data by <a href="https://open-meteo.com/" target="_blank" rel="noopener">Open-Meteo.com</a> • Radar: <a href="https://www.rainviewer.com/" target="_blank" rel="noopener">RainViewer</a><br />
-      Bu uygulama resmi değildir. Resmi uyarılar için <a href="https://www.mgm.gov.tr/" target="_blank" rel="noopener">MGM</a>'yi kontrol edin.
-          <div class="copyright">© 2026 emrecelikkk · Tüm hakları saklıdır. Bu uygulamanın kodu, tasarımı, animasyonları ve özgün içeriği sahibine aittir; izinsiz kopyalanamaz, çoğaltılamaz veya dağıtılamaz.</div>
-    </footer>
-  </div>
-
-  <script>
-    // Tanı: yükleme sırasındaki hatalar sessizce kaybolmasın, ekranda görünsün
-    (function () {
-      function goster(mesaj) {
-        var b = document.getElementById("netErrorBanner");
-        var t = document.getElementById("netErrorText");
-        if (t) t.textContent = "⚠️ " + mesaj;
-        if (b) b.classList.add("show");
-      }
-      window.addEventListener("error", function (e) {
-        goster("Hata: " + (e.message || "bilinmeyen") + " (" + String(e.filename || "").split("/").pop() + ":" + (e.lineno || "?") + ")");
-      });
-      window.addEventListener("unhandledrejection", function (e) {
-        goster("İşlem hatası: " + ((e.reason && e.reason.message) || e.reason));
-      });
-    })();
-  </script>
-  <script src="core.js"></script>
-  <script src="wind.js"></script>
-  <script src="app.js"></script>
-  <script>
-    // Sürüm kontrolü: core.js eski kalmışsa hangi fonksiyonun eksik olduğunu gösterir
-    (function () {
-      var gerekli = ["tutarliYagisKodu", "kisaYakinTakip", "onOnRiviBasligi", "saatlikSerit", "mmEtiket", "readWindData",
-                     "filterAdviceMsgs", "sunTimesUTC", "themeFor", "sahneSvg", "visibilityClass"];
-      var eksik = gerekli.filter(function (f) { return typeof window[f] !== "function"; });
-      if (eksik.length) {
-        var b = document.getElementById("netErrorBanner");
-        var t = document.getElementById("netErrorText");
-        if (t) t.textContent = "⚠️ core.js eski sürüm: eksik fonksiyonlar → " + eksik.join(", ") + ". Lütfen core.js dosyasını yükleyin.";
-        if (b) b.classList.add("show");
-      }
-    })();
-  </script>
+<main>
+<header><div><h1>🌤 Hava Anlık</h1><div class="muted" style="font-size:13px">Konumundaki 3 temel veri</div></div><button id="refresh">Yenile ↻</button></header>
+<section class="location"><div class="place" id="place">Konum bekleniyor</div><div class="stamp" id="stamp">Güncel veriyi almak için konum izni ver.</div></section>
+<section class="cards">
+ <article class="card">
+  <div class="top"><span>💨 RÜZGÂR</span><span id="windArrow" class="arrow">—</span></div>
+  <div class="value" id="wind">—</div>
+  <div class="detail" id="windDirection">Yön: —</div>
+  <div class="detail" id="gust">Hamle: —</div>
+ </article>
+ <article class="card">
+  <div class="top"><span>🌧 YAĞIŞ</span><span>ŞU AN</span></div>
+  <div class="value" id="rain">—</div>
+  <div class="detail" id="rainChance">Saatlik olasılık: —</div>
+  <div class="detail" id="rainExtra">Yağmur / sağanak: —</div>
+ </article>
+ <article class="card">
+  <div class="top"><span>◉ BASINÇ</span><span>DENİZ SEVİYESİ</span></div>
+  <div class="value" id="pressure">—</div>
+  <div class="detail" id="surface">Yüzey basıncı: —</div>
+ </article>
+</section>
+<div class="status" id="status" role="status">Başlamak için konum iznini ver. Uygulama yalnızca rüzgâr, yağış ve basıncı gösterir.</div>
+<p class="note">Kaynak: Open-Meteo sayısal hava tahmin modeli. Bu değerler meteoroloji istasyonu ölçümü değildir. Veri zamanı ekranda gösterilir. Konum veya bağlantı yoksa değer uydurulmaz.</p>
+</main>
+<script>
+'use strict';
+const $ = id => document.getElementById(id);
+const labels = ['K','KKD','KD','DKD','D','DGD','GD','GGD','G','GGB','GB','BGB','B','BKB','KB','KKB'];
+let latestCoords = null, requestNo = 0;
+function val(v){return v===null||v===undefined||v===''?NaN:Number(v)}
+function num(v,d=1){return Number.isFinite(v)?v.toFixed(d).replace('.',','):'—'}
+function compass(deg){
+ if(!Number.isFinite(deg)) return {text:'Yön verisi yok',arrow:'—'};
+ const n=((deg%360)+360)%360, idx=Math.round(n/22.5)%16;
+ return {text:labels[idx]+' ('+Math.round(n)+'°)',arrow:'↓'};
+}
+function setStatus(t,err=false){$('status').textContent=t;$('status').classList.toggle('error',err)}
+function nearestIndex(times, iso){
+ if(!Array.isArray(times)||!times.length)return -1;
+ const target=Date.parse(iso);let best=-1,delta=Infinity;
+ times.forEach((t,i)=>{const d=Math.abs(Date.parse(t)-target);if(Number.isFinite(d)&&d<delta){delta=d;best=i}});
+ return delta<=90*60*1000?best:-1;
+}
+function render(data, name){
+ const c=data.current||{},h=data.hourly||{};
+ if(!c.time) throw Error('Servisten güncel zaman bilgisi gelmedi.');
+ const wind=val(c.wind_speed_10m),deg=val(c.wind_direction_10m),gust=val(c.wind_gusts_10m);
+ const rain=val(c.precipitation),p=val(c.pressure_msl),sp=val(c.surface_pressure);
+ const d=compass(deg);
+ $('place').textContent=name;
+ $('stamp').textContent='Veri zamanı: '+c.time.replace('T',' ')+' · Yerel saat';
+ $('wind').textContent=Number.isFinite(wind)?num(wind,1)+' km/sa':'Veri yok';
+ $('windDirection').textContent='Geldiği yön: '+d.text;
+ $('windArrow').textContent=Number.isFinite(deg)?'↑':'—';
+ $('windArrow').style.transform=Number.isFinite(deg)?'rotate('+(deg+180)+'deg)':'none';
+ $('gust').textContent='En yüksek hamle: '+(Number.isFinite(gust)?num(gust,1)+' km/sa':'Veri yok');
+ $('rain').textContent=Number.isFinite(rain)?num(rain,1)+' mm':'Veri yok';
+ const i=nearestIndex(h.time,c.time),prob=i>=0&&Array.isArray(h.precipitation_probability)?Number(h.precipitation_probability[i]):NaN;
+ $('rainChance').textContent='Saatlik olasılık: '+(Number.isFinite(prob)?Math.round(prob)+'%':'Veri yok');
+ $('rainExtra').textContent='Yağmur '+(Number.isFinite(val(c.rain))?num(val(c.rain),1):'—')+' · Sağanak '+(Number.isFinite(val(c.showers))?num(val(c.showers),1):'—')+' mm';
+ $('pressure').textContent=Number.isFinite(p)?num(p,0)+' hPa':'Veri yok';
+ $('surface').textContent='Yüzey basıncı: '+(Number.isFinite(sp)?num(sp,0)+' hPa':'Veri yok');
+}
+async function load(lat,lon,name){
+ const id=++requestNo;latestCoords={lat,lon,name};$('refresh').disabled=true;setStatus('Gerçek zamanlı servis verisi alınıyor…');
+ const q=new URLSearchParams({
+  latitude:String(lat),longitude:String(lon),timezone:'auto',forecast_days:'1',
+  current:'precipitation,rain,showers,pressure_msl,surface_pressure,wind_speed_10m,wind_direction_10m,wind_gusts_10m',
+  hourly:'precipitation_probability',
+  wind_speed_unit:'kmh'
+ });
+ const ctl=new AbortController(),timer=setTimeout(()=>ctl.abort(),12000);
+ try{
+  const r=await fetch('https://api.open-meteo.com/v1/forecast?'+q,{cache:'no-store',signal:ctl.signal});
+  if(!r.ok)throw Error('Hava servisi HTTP '+r.status+' yanıtı verdi.');
+  const data=await r.json();if(id!==requestNo)return;
+  if(data.error)throw Error(data.reason||'Hava servisi veri hatası.');
+  render(data,name);setStatus('Veri alındı. Otomatik yenileme 10 dakikada bir.');
+ }catch(e){if(id!==requestNo)return;setStatus(e.name==='AbortError'?'Bağlantı zaman aşımına uğradı. Yeniden dene.':e.message||'Veri alınamadı.',true)}
+ finally{clearTimeout(timer);if(id===requestNo)$('refresh').disabled=false}
+}
+function locate(){
+ if(!navigator.geolocation){setStatus('Tarayıcı konum özelliğini desteklemiyor.',true);return}
+ setStatus('GPS konumu alınıyor…');
+ navigator.geolocation.getCurrentPosition(
+  p=>load(p.coords.latitude,p.coords.longitude,'Mevcut GPS konumun'),
+  e=>setStatus(e.code===1?'Konum izni reddedildi. Tarayıcı ayarlarından izin ver.':'Konum alınamadı. GPS ve interneti kontrol et.',true),
+  {enableHighAccuracy:true,timeout:15000,maximumAge:60000}
+ );
+}
+$('refresh').addEventListener('click',()=>latestCoords?load(latestCoords.lat,latestCoords.lon,latestCoords.name):locate());
+locate();
+setInterval(()=>{if(latestCoords)load(latestCoords.lat,latestCoords.lon,latestCoords.name)},600000);
+</script>
 </body>
 </html>
