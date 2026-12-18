@@ -1,4 +1,27 @@
-const CACHE='hava-durumu-shell-v1';const FILES=['./','./index.html','./styles.css','./app.js','./manifest.webmanifest','./icon.svg'];
-self.addEventListener('install',e=>e.waitUntil(caches.open(CACHE).then(c=>c.addAll(FILES)).then(()=>self.skipWaiting())));
-self.addEventListener('activate',e=>e.waitUntil(caches.keys().then(keys=>Promise.all(keys.filter(k=>k!==CACHE).map(k=>caches.delete(k)))).then(()=>self.clients.claim())));
-self.addEventListener('fetch',e=>{const u=new URL(e.request.url);if(e.request.method!=='GET'||u.origin!==self.location.origin)return;e.respondWith(fetch(e.request).then(r=>{if(r.ok)caches.open(CACHE).then(c=>c.put(e.request,r.clone())).catch(()=>{});return r;}).catch(async()=>await caches.match(e.request)|| (e.request.mode==='navigate'?caches.match('./index.html'):Promise.reject(new Error('Çevrimdışı kaynak yok')))));});
+/* Hava & Radar: yalnızca uygulama kabuğunu önbelleğe alır; hava API yanıtlarını asla cache-first sunmaz. */
+const CACHE_NAME = "hava-radar-shell-v3";
+const SHELL = ["./", "./index.html", "./styles.css", "./core.js", "./wind.js", "./app.js", "./manifest.webmanifest", "./icon.svg"];
+self.addEventListener("install", event => {
+  event.waitUntil(caches.open(CACHE_NAME).then(cache => cache.addAll(SHELL)).then(() => self.skipWaiting()));
+});
+self.addEventListener("activate", event => {
+  event.waitUntil(caches.keys().then(keys => Promise.all(keys.filter(key => key !== CACHE_NAME).map(key => caches.delete(key)))).then(() => self.clients.claim()));
+});
+self.addEventListener("fetch", event => {
+  const request = event.request;
+  const url = new URL(request.url);
+  if (request.method !== "GET" || url.origin !== self.location.origin) return;
+  if (url.pathname.endsWith("/sw.js")) return;
+  event.respondWith(fetch(request).then(response => {
+    if (response && response.ok && (request.mode === "navigate" || SHELL.some(path => url.pathname.endsWith(path.replace("./", ""))))) {
+      const copy = response.clone();
+      caches.open(CACHE_NAME).then(cache => cache.put(request, copy)).catch(() => {});
+    }
+    return response;
+  }).catch(async () => {
+    const cached = await caches.match(request);
+    if (cached) return cached;
+    if (request.mode === "navigate") return caches.match("./index.html");
+    throw new Error("Çevrimdışı kaynak bulunamadı");
+  }));
+});
